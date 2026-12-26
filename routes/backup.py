@@ -14,59 +14,75 @@ import io
 import os
 import zipfile
 import logging
+from decimal import Decimal
 from config import now_pe
 
 logger = logging.getLogger(__name__)
 
 bp_backup = Blueprint("backup", __name__)
 
-TABLAS = [
-    "anios_decretados",
-    "facultades",
-    "carreras",
-    "carreras_periodos",
-    "modulos",
-    "planes_estudio",
-    "cursos_plan",
-    "usuarios",
-    "usuario_modulos",
-    "plantillas_correo",
-    "config_correo",
-    "postulantes",
-    "checklist_documentos",
-    "checklist_recepciones",
-    "solicitudes",
-    "solicitud_cursos",
-    "logs_sistema",
-]
-
-
 def _escape(val):
     if val is None:
         return "NULL"
-    if isinstance(val, (int, float)):
+    if isinstance(val, (int, float, Decimal)):
         return str(val)
-    if isinstance(val, datetime):
-        return f"'{val.strftime('%Y-%m-%d %H:%M:%S')}'"
-    s = str(val).replace("'", "''").replace("\r", "\\r").replace("\n", "\\n")
+    # date, datetime y texto. Los saltos de línea se conservan tal cual
+    s = str(val).replace("'", "''")
     return f"'{s}'"
 
 
-def _dump_table(conn, table):
+def _tablas_en_orden(cur):
+    """Todas las tablas, con las referenciadas antes que las que dependen de ellas."""
+    cur.execute(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+    )
+    pendientes = {r["tablename"]: set() for r in cur.fetchall()}
+    cur.execute(
+        """
+        SELECT conrelid::regclass::text AS hija, confrelid::regclass::text AS padre
+        FROM pg_constraint
+        WHERE contype = 'f' AND connamespace = 'public'::regnamespace
+    """
+    )
+    for r in cur.fetchall():
+        if r["hija"] != r["padre"]:
+            pendientes[r["hija"]].add(r["padre"])
+
+    orden = []
+    while pendientes:
+        libres = [t for t, deps in pendientes.items() if not deps - set(orden)]
+        if not libres:
+            raise RuntimeError("Dependencias circulares entre tablas")
+        orden += libres
+        for t in libres:
+            del pendientes[t]
+    return orden
+
+
+def _generar_sql(conn):
+    """Genera el respaldo completo. Si una tabla falla, falla todo el respaldo."""
     cur = conn.cursor(dictionary=True)
-    cur.execute(f"SELECT * FROM {table}")
-    cols = [d[0] for d in cur.description]
-    rows = cur.fetchall()
-    cur.close()
-    lines = [f"\n-- Table {table}\n"]
-    lines.append(f"DELETE FROM {table};\n")
-    if rows:
-        for r in rows:
-            vals = [_escape(r[c]) for c in cols]
-            lines.append(
-                f"INSERT INTO {table} ({', '.join(c for c in cols)}) VALUES ({', '.join(vals)});\n"
-            )
-    return "".join(lines)
+    try:
+        tablas = _tablas_en_orden(cur)
+        nombres = ", ".join(f'"{t}"' for t in tablas)
+        lineas = [f"TRUNCATE {nombres} CASCADE;\n"]
+        for tabla in tablas:
+            cur.execute(f'SELECT * FROM "{tabla}"')
+            cols = [d[0] for d in cur.description]
+            lista = ", ".join(f'"{c}"' for c in cols)
+            for r in cur.fetchall():
+                valores = ", ".join(_escape(r[c]) for c in cols)
+                lineas.append(f'INSERT INTO "{tabla}" ({lista}) VALUES ({valores});\n')
+            if "id" in cols:
+                # Los contadores deben continuar después del último id restaurado
+                lineas.append(
+                    f"SELECT setval(seq, COALESCE((SELECT MAX(id) FROM \"{tabla}\"), 0) + 1, false) "
+                    f"FROM (SELECT pg_get_serial_sequence('{tabla}', 'id') AS seq) s "
+                    "WHERE seq IS NOT NULL;\n"
+                )
+        return "".join(lineas)
+    finally:
+        cur.close()
 
 
 @bp_backup.route("/admin/backup")
@@ -80,23 +96,14 @@ def index():
 def hacer_backup():
     try:
         conn = get_connection()
-        buffer = io.StringIO()
-        buffer.write(
-            f"-- Backup Sistema Convalidaciones\n-- {now_pe().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-        )
-
-        for tabla in TABLAS:
-            try:
-                buffer.write(_dump_table(conn, tabla))
-            except Exception:
-                pass
-
-        buffer.write("\n")
-        conn.close()
+        try:
+            sql = _generar_sql(conn)
+        finally:
+            conn.close()
 
         nombre = f"backup_sistema_{now_pe().strftime('%Y%m%d_%H%M%S')}.sql"
         return Response(
-            buffer.getvalue(),
+            sql,
             mimetype="application/sql",
             headers={"Content-Disposition": f"attachment; filename={nombre}"},
         )
@@ -114,21 +121,9 @@ def backup_completo():
         buffer_zip = io.BytesIO()
 
         with zipfile.ZipFile(buffer_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-            sql_buffer = io.StringIO()
-            sql_buffer.write(
-                f"-- Backup Sistema Convalidaciones\n-- {now_pe().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-            )
-
-            for tabla in TABLAS:
-                try:
-                    sql_buffer.write(_dump_table(conn, tabla))
-                except Exception:
-                    pass
-
-            sql_buffer.write("\n")
             zf.writestr(
                 f"backup_{now_pe().strftime('%Y%m%d_%H%M%S')}.sql",
-                sql_buffer.getvalue(),
+                _generar_sql(conn),
             )
 
             uploads_dir = os.path.join(
@@ -184,68 +179,21 @@ def restaurar():
         else:
             sql_content = contenido.decode("utf-8")
 
+        # Una sola transacción: se restaura todo o no cambia nada
         conn = get_connection()
-        conn._conn.rollback()
-        conn._conn.autocommit = True
-        cur = conn.cursor()
-
-        statements = _parse_sql(sql_content)
-        ejecutados = 0
-        errores = []
-
-        for stmt in statements:
-            stmt = stmt.strip()
-            if not stmt or stmt.startswith("--"):
-                continue
-            try:
-                if stmt.upper().startswith("INSERT INTO "):
-                    stmt = "INSERT INTO " + stmt[12:] + " ON CONFLICT DO NOTHING"
-                cur.execute(stmt)
-                ejecutados += 1
-            except Exception as e:
-                err_msg = f"Error en: {stmt[:120]}... -> {str(e)}"
-                errores.append(err_msg)
-                logger.error(err_msg)
-
-        conn.close()
-
-        if errores:
-            muestras = errores[:5]
-            msg = f"Restaurado: {ejecutados} consultas OK, {len(errores)} errores. Primeros: {' | '.join(muestras)}"
-            flash(msg, "warning")
-        else:
-            flash(
-                f"Restauración exitosa. {ejecutados} consultas ejecutadas.", "success"
-            )
+        try:
+            cur = conn.cursor(dictionary=False)
+            cur._cur.execute(sql_content)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        flash("Restauración exitosa.", "success")
 
     except Exception as e:
-        flash(f"Error al restaurar: {e}", "danger")
+        logger.exception("Falló la restauración")
+        flash(f"No se restauró nada. Error: {e}", "danger")
 
     return redirect(url_for("backup.index"))
-
-
-def _parse_sql(sql):
-    stmt = []
-    in_string = False
-    current = ""
-    i = 0
-    while i < len(sql):
-        c = sql[i]
-        if c == "'":
-            if in_string and i + 1 < len(sql) and sql[i + 1] == "'":
-                current += "''"
-                i += 2
-                continue
-            elif i == 0 or sql[i - 1] != "\\":
-                in_string = not in_string
-            current += c
-        elif c == ";" and not in_string:
-            if current.strip():
-                stmt.append(current.strip())
-            current = ""
-        else:
-            current += c
-        i += 1
-    if current.strip():
-        stmt.append(current.strip())
-    return stmt

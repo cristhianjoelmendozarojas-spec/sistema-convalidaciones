@@ -4,6 +4,7 @@ Servicios de lógica de negocio para solicitudes.
 Separa la lógica de las rutas para mejor mantenibilidad.
 """
 
+import logging
 from flask import current_app
 from db.conexion import Database, fetch_one, fetch_all
 
@@ -98,7 +99,7 @@ def clear_planes_cache():
         try:
             cache.delete("planes_por_tipo")
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
 
 
 def get_planes_por_tipo():

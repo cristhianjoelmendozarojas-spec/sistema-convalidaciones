@@ -135,3 +135,11 @@ Las credenciales de BD se asignan automáticamente desde el servicio PostgreSQL 
 ruff check .
 ruff format .
 ```
+
+## Seguridad
+
+- Toda ruta exige sesión y el módulo correspondiente (`routes/seguridad.py`). Las públicas se declaran en `PUBLICOS`.
+- El modo demo está desactivado. Para activarlo: `DEMO_ENABLED=1` (muestra los datos de la base conectada).
+- Las claves requieren 8 caracteres. Quien entre con su DNI o `admin123` debe cambiarla.
+- Detrás de un proxy propio (VPS con Nginx), define `TRUST_PROXY=1`.
+

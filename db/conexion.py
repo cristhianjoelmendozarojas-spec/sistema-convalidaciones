@@ -1,5 +1,8 @@
+import logging
 from functools import wraps
-from psycopg2 import pool
+
+from flask import g, has_request_context
+from psycopg2 import InterfaceError, OperationalError, pool
 from psycopg2.extras import RealDictCursor
 from config import DB_CONFIG
 
@@ -86,6 +89,7 @@ class PgCursor:
 class PgConnection:
     def __init__(self, conn):
         self._conn = conn
+        self._cerrada = False
 
     def cursor(self, dictionary=True):
         factory = RealDictCursor if dictionary else None
@@ -100,31 +104,54 @@ class PgConnection:
 
     def close(self):
         """Return connection to pool instead of destroying it."""
+        if self._cerrada:
+            return
+        self._cerrada = True
         try:
             self._conn.rollback()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
         try:
             _get_pool().putconn(self._conn)
         except Exception:
             try:
                 self._conn.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
 
 
-def _set_timezone(raw):
-    try:
-        with raw.cursor() as cur:
-            cur.execute("SET TIMEZONE TO 'America/Lima'")
-    except Exception:
-        pass
+def _conexion_lista():
+    """
+    Toma una conexión del pool y fija la zona horaria. Si el servidor la cerró
+    por inactividad, la descarta y abre otra.
+    """
+    for intento in range(_POOL_MAX + 1):
+        raw = _get_pool().getconn()
+        try:
+            with raw.cursor() as cur:
+                cur.execute("SET TIMEZONE TO 'America/Lima'")
+            return raw
+        except (OperationalError, InterfaceError):
+            _get_pool().putconn(raw, close=True)
+            if intento == _POOL_MAX:
+                raise
+
+
+def _nueva_conexion():
+    conn = PgConnection(_conexion_lista())
+    if has_request_context():
+        g.setdefault("conexiones", []).append(conn)
+    return conn
+
+
+def cerrar_conexiones_pendientes(_error=None):
+    """Devuelve al pool las conexiones que una petición dejó abiertas."""
+    for conn in g.pop("conexiones", []):
+        conn.close()
 
 
 def get_connection():
-    raw = _get_pool().getconn()
-    _set_timezone(raw)
-    return PgConnection(raw)
+    return _nueva_conexion()
 
 
 class Database:
@@ -134,9 +161,7 @@ class Database:
         self.dictionary = dictionary
 
     def __enter__(self):
-        raw = _get_pool().getconn()
-        _set_timezone(raw)
-        self.conn = PgConnection(raw)
+        self.conn = _nueva_conexion()
         self.cur = self.conn.cursor(dictionary=self.dictionary)
         return self
 

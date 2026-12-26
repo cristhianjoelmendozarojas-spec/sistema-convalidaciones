@@ -25,6 +25,10 @@ load_dotenv()
 app = Flask(__name__)
 
 app.config.from_object(Config)
+if os.getenv("RENDER") or os.getenv("TRUST_PROXY") == "1":
+    from werkzeug.middleware.proxy_fix import ProxyFix
+
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 from routes.auth import login_requerido
 
 # ============================================================
@@ -55,7 +59,7 @@ logger = logging.getLogger(__name__)
 UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
-app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500MB max
+app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500MB (backups completos)
 
 # Allowed extensions for uploads
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "doc", "docx", "xls", "xlsx"}
@@ -76,6 +80,8 @@ def uploaded_file(filename):
 # ============================================================
 @app.after_request
 def add_security_headers(response):
+    if request.path.startswith(("/uploads/", "/static/uploads/")):
+        response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-XSS-Protection"] = "1; mode=block"
@@ -169,8 +175,10 @@ from routes.whatsapp_web import bp as whatsapp_web_bp
 from routes.reportes import bp_rep
 from routes.uploads import bp_upload
 from routes.backup import bp_backup
-from db.conexion import close_pool
+from db.conexion import cerrar_conexiones_pendientes, close_pool
 import atexit
+
+app.teardown_request(cerrar_conexiones_pendientes)
 
 atexit.register(close_pool)
 
@@ -178,6 +186,11 @@ atexit.register(close_pool)
 @app.context_processor
 def inject_csrf():
     return dict(csrf_token=csrf_token)
+
+
+from routes.seguridad import controlar_acceso
+
+app.before_request(controlar_acceso)
 
 
 @app.before_request

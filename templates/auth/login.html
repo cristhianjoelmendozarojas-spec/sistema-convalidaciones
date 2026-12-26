@@ -77,11 +77,11 @@
       <button type="submit" class="btn-login">Iniciar sesión</button>
     </form>
     <div style="margin-top:1rem;padding-top:1rem;border-top:1px solid #e5e7eb;text-align:center;">
-      <a href="/demo" style="display:inline-flex;align-items:center;gap:.4rem;padding:.55rem 1.1rem;border-radius:10px;font-size:.82rem;font-weight:600;text-decoration:none;background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;transition:all .2s;font-family:'Inter',sans-serif;"
+      {% if config.DEMO_ENABLED %}<a href="/demo" style="display:inline-flex;align-items:center;gap:.4rem;padding:.55rem 1.1rem;border-radius:10px;font-size:.82rem;font-weight:600;text-decoration:none;background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;transition:all .2s;font-family:'Inter',sans-serif;"
          onmouseover="this.style.transform='translateY(-1.5px)';this.style.boxShadow='0 8px 20px rgba(245,158,11,.35)'"
          onmouseout="this.style.transform='';this.style.boxShadow=''">
         🚀 Acceso Demo
-      </a>
+      </a>{% endif %}
       <div style="margin-top:.45rem;font-size:.7rem;color:#9ca3af;">(solo lectura)</div>
     </div>
   </div>

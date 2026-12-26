@@ -1,4 +1,5 @@
 # routes/admin.py
+import logging
 from flask import (
     Blueprint,
     render_template,
@@ -1095,7 +1096,7 @@ def optimizar_bd():
             cur.execute("ANALYZE")
             conn.commit()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
 
         registrar(
             "optimizar",

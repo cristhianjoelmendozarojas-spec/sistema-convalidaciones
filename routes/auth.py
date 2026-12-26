@@ -1,6 +1,16 @@
 # routes/auth.py
 from datetime import datetime, timedelta
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from db.conexion import get_connection
 from routes.logger import registrar
 import bcrypt
@@ -147,11 +157,12 @@ def login():
         session["usuario_dni"] = usuario["dni"]
         session["usuario_nombre"] = usuario["nombre_completo"] or usuario["dni"]
         session["usuario_rol"] = usuario["rol"]
-        session["primer_acceso"] = bool(usuario["primer_acceso"])
+        clave_debil = pwd in ("admin123", usuario["dni"])
+        session["primer_acceso"] = bool(usuario["primer_acceso"]) or clave_debil
         _cargar_modulos(usuario["id"], usuario["rol"])
 
         registrar("login", "auth", f"Login exitoso: {usuario['dni']}")
-        if usuario["primer_acceso"]:
+        if session["primer_acceso"]:
             return redirect(url_for("auth.cambiar_contrasena"))
 
         if usuario["rol"] == "admin":
@@ -171,8 +182,8 @@ def cambiar_contrasena():
         nueva = request.form.get("nueva", "").strip()
         confirma = request.form.get("confirma", "").strip()
 
-        if len(nueva) < 4:
-            flash("La contraseña debe tener al menos 4 caracteres.", "warning")
+        if len(nueva) < 8 or nueva in ("admin123", session.get("usuario_dni")):
+            flash("Usa al menos 8 caracteres y no tu DNI.", "warning")
             return render_template("auth/cambiar_contrasena.html")
         if nueva != confirma:
             flash("Las contraseñas no coinciden.", "danger")
@@ -203,7 +214,9 @@ def cambiar_contrasena():
 
 @bp_auth.route("/demo")
 def demo_login():
-    """Inicia sesión como usuario demo (solo lectura, sin BD)."""
+    """Inicia sesión como usuario demo (solo lectura). Desactivado por defecto."""
+    if not current_app.config.get("DEMO_ENABLED"):
+        abort(404)
     session.clear()
     session.permanent = True
     session["usuario_id"] = -1
