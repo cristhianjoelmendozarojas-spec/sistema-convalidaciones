@@ -229,7 +229,7 @@ def nueva():
                 cur_c.close()
                 conn_c.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
 
         carrera_id = session.get("carrera_id")
 
@@ -769,7 +769,7 @@ def enviar_correo(id):
             if os.path.exists(ruta_adjunto):
                 os.remove(ruta_adjunto)
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
 
         if resultado["ok"]:
             registrar(

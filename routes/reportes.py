@@ -1,4 +1,5 @@
 # routes/reportes.py
+import logging
 from flask import (
     Blueprint,
     render_template,
@@ -183,7 +184,7 @@ def buscar():
             cur.close()
             conn.close()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
@@ -321,7 +322,7 @@ def descargar():
                     zf.writestr(nombre_archivo, buffer_pdf.read())
                     descargados += 1
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
 
             if descargados == 0:
                 return jsonify(
@@ -383,7 +384,7 @@ def descargar_todos():
                         zf.writestr(nombre_archivo, buffer_pdf.read())
                         total_docs += 1
                     except Exception:
-                        pass
+                        logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
 
             if total_docs == 0:
                 return jsonify(

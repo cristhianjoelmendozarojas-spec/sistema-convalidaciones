@@ -268,7 +268,7 @@ ON CONFLICT (anio) DO NOTHING;
 
 -- Administrador por defecto (contraseña: admin123)
 INSERT INTO usuarios (dni, contrasena, nombre_completo, rol, estado, primer_acceso)
-VALUES ('admin', '$2b$12$buEa1uliEcvEOawDSRh0R.Nd6Z7PjW3Zm63fx3aN.Y/hjK9CTz0Gu', 'Administrador', 'admin', 'activo', FALSE)
+VALUES ('admin', '$2b$12$buEa1uliEcvEOawDSRh0R.Nd6Z7PjW3Zm63fx3aN.Y/hjK9CTz0Gu', 'Administrador', 'admin', 'activo', TRUE)
 ON CONFLICT (dni) DO NOTHING;
 
 -- Módulos del sistema

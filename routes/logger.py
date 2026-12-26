@@ -5,6 +5,7 @@
 # logs.py  → logger.py  ✓
 # Todos los demás módulos → logger.py  ✓
 # ─────────────────────────────────────────────────────────────────
+import logging
 from flask import session, request
 from db.conexion import get_connection
 
@@ -39,10 +40,10 @@ def registrar(accion, modulo, descripcion, entidad_id=None):
         )
         conn.commit()
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
     finally:
         try:
             cur.close()
             conn.close()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)

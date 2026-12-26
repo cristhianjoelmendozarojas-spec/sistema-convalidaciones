@@ -36,6 +36,10 @@ class Config:
     DB_CONFIG = DB_CONFIG
 
     JSON_SORT_KEYS = False
+    # Cambia al redesplegar, para que el navegador no use CSS antiguo
+    ASSET_VERSION = os.getenv("RENDER_GIT_COMMIT", "1")[:8]
+    SEND_FILE_MAX_AGE_DEFAULT = timedelta(days=1)
+    DEMO_ENABLED = os.getenv("DEMO_ENABLED") == "1"
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024
 
     SESSION_COOKIE_SECURE = os.getenv("FLASK_ENV") == "production"

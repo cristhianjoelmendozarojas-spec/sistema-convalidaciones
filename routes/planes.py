@@ -1,4 +1,5 @@
 # routes/planes.py
+import logging
 from flask import (
     Blueprint,
     render_template,
@@ -224,7 +225,7 @@ def importar():
         try:
             conn.rollback()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
         flash(f"Error al procesar el archivo: {str(e)}", "danger")
         return render_template(
             "planes/importar.html", nombres_existentes=nombres_existentes
@@ -233,11 +234,11 @@ def importar():
         try:
             cur.close()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
         try:
             conn.close()
         except Exception:
-            pass
+            logging.getLogger(__name__).warning("Error ignorado", exc_info=True)
 
 
 @bp_planes.route("/plantilla-excel")
